@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────────────
+#  MPS – Milk Products Store  |  ./make_run
+#
+#  What this script does, in order:
+#    1. Check system requirements (python3, node, npm)
+#    2. Create Python venv if missing, pip-install all backend deps
+#    3. Copy .env.example → .env if .env is missing
+#    4. Run DB migrations (flask db upgrade) and seed initial catalog
+#    5. Run the backend test suite (pytest)
+#    6. npm ci for each frontend app if node_modules is absent
+#    7. Verify ports 7000 / 7001 / 7002 are free
+#    8. Start backend (Gunicorn), customer app, admin app
+#    9. Block until Ctrl+C, then shut every process down cleanly
+#
+#  Environment overrides (all optional):
+#    BACKEND_PORT=7000   CUSTOMER_PORT=7001   ADMIN_PORT=7002
+#    WORKERS=4           (Gunicorn worker count)
+#    SKIP_TESTS=true     (skip pytest – useful after the first green run)
+#    AUTO_SEED=false     (skip seeding – keeps data you already have)
+# ─────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BACKEND_DIR="${ROOT_DIR}/backend"
+CUSTOMER_DIR="${ROOT_DIR}/customer-app"
+ADMIN_DIR="${ROOT_DIR}/admin-app"
+
+BACKEND_PORT="${BACKEND_PORT:-7000}"
+CUSTOMER_PORT="${CUSTOMER_PORT:-7001}"
+ADMIN_PORT="${ADMIN_PORT:-7002}"
+WORKERS="${WORKERS:-4}"
+SKIP_TESTS="${SKIP_TESTS:-false}"
+AUTO_SEED="${AUTO_SEED:-true}"
+ENV_FILE="${ENV_FILE:-.env.local}"
+
+PIDS=()
+
+# ── helpers ───────────────────────────────────────────────────────────────────
+
+step()    { echo; echo "──────────────────────────────────────"; echo "  $1"; echo "──────────────────────────────────────"; }
+ok()      { echo "  [ok] $1"; }
+info()    { echo "  [..] $1"; }
+warn()    { echo "  [!!] $1" >&2; }
+die()     { echo; printf "  [ERROR] %b\n" "$1" >&2; exit 1; }
+
+require_command() {
+  command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1. Please install it and try again."
+}
+
+port_in_use() {
+  local port="$1"
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltn "sport = :${port}" 2>/dev/null | grep -q ":${port}"
+  else
+    python3 - "$port" <<'PY'
+import socket, sys
+port = int(sys.argv[1])
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+    sys.exit(0 if s.connect_ex(("127.0.0.1", port)) == 0 else 1)
+PY
+  fi
+}
+
+check_port() {
+  local name="$1" port="$2"
+  if port_in_use "${port}"; then
+    die "${name} port ${port} is already in use.\n  Stop that process first, or override:\n  BACKEND_PORT=7010 CUSTOMER_PORT=7011 ADMIN_PORT=7012 ./make_run"
+  fi
+  ok "Port ${port} is free (${name})"
+}
+
+cleanup() {
+  if [ "${#PIDS[@]}" -gt 0 ]; then
+    echo
+    echo "  Stopping all services..."
+    kill "${PIDS[@]}" 2>/dev/null || true
+    wait "${PIDS[@]}" 2>/dev/null || true
+    echo "  All services stopped. Run ./make_run to restart."
+  fi
+}
+
+start_service() {
+  local label="$1" dir="$2"
+  shift 2
+  info "Starting ${label}..."
+  ( cd "${dir}"; "$@" ) &
+  PIDS+=("$!")
+}
+
+trap cleanup EXIT INT TERM
+
+# ── 1. system requirements ────────────────────────────────────────────────────
+
+step "1/7  Checking system requirements"
+require_command python3
+require_command node
+require_command npm
+ok "python3 $(python3 --version 2>&1 | cut -d' ' -f2)"
+ok "node $(node --version)"
+ok "npm $(npm --version)"
+
+# ── 2. python venv + backend deps ────────────────────────────────────────────
+
+step "2/7  Backend – Python environment"
+
+VENV_DIR="${BACKEND_DIR}/.venv"
+if [ ! -d "${VENV_DIR}" ]; then
+  info "Creating virtual environment..."
+  python3 -m venv "${VENV_DIR}"
+  ok "Virtual environment created at backend/.venv"
+fi
+
+PYTHON_BIN="${VENV_DIR}/bin/python"
+PIP_BIN="${VENV_DIR}/bin/pip"
+GUNICORN_BIN="${VENV_DIR}/bin/gunicorn"
+FLASK_BIN="${VENV_DIR}/bin/flask"
+PYTEST_BIN="${VENV_DIR}/bin/pytest"
+
+info "Installing backend dependencies (pip install -r requirements.txt)..."
+"${PIP_BIN}" install -q -r "${BACKEND_DIR}/requirements.txt"
+ok "Backend dependencies installed"
+
+# ── 3. .env ──────────────────────────────────────────────────────────────────
+
+if [ ! -f "${BACKEND_DIR}/${ENV_FILE}" ]; then
+  if [ -f "${BACKEND_DIR}/.env.example" ]; then
+    info "No ${ENV_FILE} found – copying from .env.example..."
+    cp "${BACKEND_DIR}/.env.example" "${BACKEND_DIR}/${ENV_FILE}"
+    warn "backend/${ENV_FILE} created from .env.example. Set DATABASE_URL before running in production."
+  else
+    warn "No backend/${ENV_FILE} or .env.example found. DATABASE_URL will fall back to SQLite."
+  fi
+else
+  ok "${ENV_FILE} found"
+fi
+
+# Export vars from the chosen env file so Flask and Gunicorn inherit them.
+# load_dotenv() in Python won't override env vars already set in the process.
+set -a
+# shellcheck source=/dev/null
+source "${BACKEND_DIR}/${ENV_FILE}" 2>/dev/null || true
+set +a
+
+export FLASK_APP=run.py
+
+# ── 4. database ──────────────────────────────────────────────────────────────
+
+step "3/7  Database – migrations and seed"
+(
+  cd "${BACKEND_DIR}"
+
+  if [ ! -f migrations/env.py ]; then
+    info "Initialising migrations folder..."
+    "${FLASK_BIN}" db init -q
+    "${FLASK_BIN}" db migrate -q -m "initial schema"
+    ok "Migrations initialised"
+  fi
+
+  info "Running flask db upgrade..."
+  "${FLASK_BIN}" db upgrade
+  ok "Database schema is up to date"
+
+  if [ "${AUTO_SEED}" != "false" ]; then
+    info "Seeding catalog data..."
+    "${PYTHON_BIN}" seed.py
+  fi
+)
+
+# ── 5. backend tests ──────────────────────────────────────────────────────────
+
+step "4/7  Backend tests"
+
+if [ "${SKIP_TESTS}" = "true" ]; then
+  warn "SKIP_TESTS=true – skipping test suite"
+else
+  info "Running pytest..."
+  (
+    cd "${BACKEND_DIR}"
+    "${PYTEST_BIN}" -v
+  )
+  ok "All tests passed"
+fi
+
+# ── 6. frontend deps ──────────────────────────────────────────────────────────
+
+step "5/7  Frontend – npm dependencies"
+
+for app_dir in "${CUSTOMER_DIR}" "${ADMIN_DIR}"; do
+  app_name="${app_dir##*/}"
+  if [ ! -d "${app_dir}/node_modules" ]; then
+    info "Installing ${app_name} dependencies (npm ci)..."
+    ( cd "${app_dir}"; npm ci --no-audit --no-fund )
+    ok "${app_name}: dependencies installed"
+  else
+    ok "${app_name}: node_modules present, skipping"
+  fi
+done
+
+# ── 7. port checks ────────────────────────────────────────────────────────────
+
+step "6/7  Port availability"
+check_port "Backend"      "${BACKEND_PORT}"
+check_port "Customer app" "${CUSTOMER_PORT}"
+check_port "Admin app"    "${ADMIN_PORT}"
+
+# ── 8. start all services ────────────────────────────────────────────────────
+
+step "7/7  Starting services"
+
+export PORT="${BACKEND_PORT}"
+export CUSTOMER_FRONTEND_URL="http://localhost:${CUSTOMER_PORT}"
+export ADMIN_FRONTEND_URL="http://localhost:${ADMIN_PORT}"
+export NG_CLI_ANALYTICS=false
+
+start_service \
+  "Backend API  →  http://localhost:${BACKEND_PORT}  (Gunicorn x${WORKERS})" \
+  "${BACKEND_DIR}" \
+  "${GUNICORN_BIN}" \
+    --workers "${WORKERS}" \
+    --bind "0.0.0.0:${BACKEND_PORT}" \
+    --timeout 30 \
+    --access-logfile - \
+    --error-logfile -  \
+    run:app
+
+start_service \
+  "Customer App →  http://localhost:${CUSTOMER_PORT}" \
+  "${CUSTOMER_DIR}" \
+  npx ng serve --host 0.0.0.0 --port "${CUSTOMER_PORT}"
+
+start_service \
+  "Admin App    →  http://localhost:${ADMIN_PORT}" \
+  "${ADMIN_DIR}" \
+  npx ng serve --host 0.0.0.0 --port "${ADMIN_PORT}"
+
+# ── ready ─────────────────────────────────────────────────────────────────────
+
+echo
+echo "  +------------------------------------------+"
+echo "  |           MPS stack is running            |"
+echo "  |                                           |"
+echo "  |  Backend   http://localhost:${BACKEND_PORT}          |"
+echo "  |  Customer  http://localhost:${CUSTOMER_PORT}          |"
+echo "  |  Admin     http://localhost:${ADMIN_PORT}          |"
+echo "  |                                           |"
+echo "  |  Press Ctrl+C to stop everything          |"
+echo "  +------------------------------------------+"
+echo
+echo "  Options for next run:"
+echo "    SKIP_TESTS=true ./make_run          skip the test suite"
+echo "    WORKERS=2 ./make_run                fewer Gunicorn workers"
+echo "    AUTO_SEED=false ./make_run          keep existing DB data"
+echo "    ENV_FILE=.env.local ./make_run      use SQLite instead of NeonDB"
+echo "    ENV_FILE=.env ./make_run            use NeonDB (default)"
+echo
+
+wait -n "${PIDS[@]}"

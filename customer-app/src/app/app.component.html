@@ -1,0 +1,305 @@
+<div class="toast-container">
+  <div *ngIf="notice" class="toast" [class.toast-success]="noticeType === 'success'" [class.toast-error]="noticeType === 'error'">
+    {{ notice }}
+  </div>
+</div>
+
+<div class="app-layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-icon">M</div>
+      <div>
+        <span class="brand-name">MPS Customer</span>
+        <span class="brand-sub">Milk Products Store</span>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <span class="nav-label">Shopping</span>
+
+      <button class="nav-item" [class.active]="activeSection === 'shop'" (click)="setSection('shop')">
+        Browse Products
+        <span *ngIf="products.length" class="nav-count">{{ products.length }}</span>
+      </button>
+
+      <button class="nav-item" [class.active]="activeSection === 'profile'" (click)="setSection('profile')">
+        Profile
+      </button>
+
+      <button class="nav-item" [class.active]="activeSection === 'cart'" (click)="setSection('cart')">
+        Cart
+        <span *ngIf="cartItemCount" class="nav-count">{{ cartItemCount }}</span>
+      </button>
+
+      <button class="nav-item" [class.active]="activeSection === 'orders'" (click)="setSection('orders')">
+        Orders
+        <span *ngIf="orders.length" class="nav-count">{{ orders.length }}</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="profile-chip">
+        <div class="brand-icon small">{{ customerInitials }}</div>
+        <div>
+          <div class="brand-name">{{ customer.name }}</div>
+          <div class="brand-sub">{{ customer.email }}</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main-wrapper">
+    <header class="top-header">
+      <div>
+        <h1 class="page-title">{{ sectionTitle }}</h1>
+      </div>
+      <div class="header-spacer"></div>
+      <span class="header-date">{{ today }}</span>
+    </header>
+
+    <main class="content-body">
+      <section *ngIf="activeSection === 'shop'">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-icon icon-blue">{{ products.length }}</div>
+            <div class="stat-body">
+              <div class="stat-val">Products</div>
+              <div class="stat-lbl">Fresh dairy catalog</div>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-icon icon-blue">{{ cartItemCount }}</div>
+            <div class="stat-body">
+              <div class="stat-val">Cart Items</div>
+              <div class="stat-lbl">Ready for checkout</div>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-icon icon-blue">{{ orders.length }}</div>
+            <div class="stat-body">
+              <div class="stat-val">Orders</div>
+              <div class="stat-lbl">Placed from this account</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <div>
+            <div class="section-title">Shop dairy essentials</div>
+            <div class="section-sub">Search, filter, preview, and add products to your basket.</div>
+          </div>
+        </div>
+
+        <div class="card filter-card">
+          <div class="card-head">
+            <h2 class="card-title">Filters</h2>
+            <button class="btn btn-ghost btn-sm" (click)="clearFilters()">Clear</button>
+          </div>
+          <div class="filter-bar">
+            <div class="filter-input-group">
+              <label class="form-label">Search</label>
+              <input class="form-input" [(ngModel)]="search" (input)="loadProducts()" placeholder="Search milk, paneer, curd, butter...">
+            </div>
+            <div class="filter-input-group">
+              <label class="form-label">Category</label>
+              <select class="form-select" [(ngModel)]="categoryId" (change)="loadProducts()">
+                <option value="">All categories</option>
+                <option *ngFor="let category of categories; trackBy: trackByCategory" [value]="category.id">{{ category.name }}</option>
+              </select>
+            </div>
+          </div>
+          <div class="pill-row">
+            <button class="btn btn-secondary btn-sm" [class.active-pill]="categoryId === ''" (click)="selectCategory('')">All</button>
+            <button class="btn btn-secondary btn-sm" *ngFor="let category of categories; trackBy: trackByCategory" [class.active-pill]="categoryId === categoryValue(category)" (click)="selectCategory(categoryValue(category))">
+              {{ category.name }}
+            </button>
+          </div>
+        </div>
+
+        <div class="product-grid">
+          <div class="product-card" *ngFor="let product of products; trackBy: trackByProduct; let i = index">
+            <img
+              class="product-image"
+              [ngSrc]="productImage(product)"
+              [alt]="product.name"
+              width="640"
+              height="480"
+              decoding="async"
+              [priority]="i < 2"
+              sizes="(max-width: 820px) 100vw, (max-width: 1200px) 50vw, 33vw">
+            <div class="product-body">
+              <div class="product-top">
+                <div>
+                  <div class="cell-primary">{{ product.name }}</div>
+                  <div class="cell-sub">{{ product.quantity_label }}</div>
+                </div>
+                <span class="badge badge-info">{{ product.stock_quantity }} left</span>
+              </div>
+              <p class="product-copy">{{ product.description }}</p>
+              <div class="product-foot">
+                <div>
+                  <div class="price">Rs {{ asCurrency(product.discount_price || product.price) }}</div>
+                  <div class="cell-sub">per pack</div>
+                </div>
+                <div class="action-btns">
+                  <button class="btn btn-ghost btn-sm" (click)="selected = product">Preview</button>
+                  <button class="btn btn-primary btn-sm" (click)="addToCart(product)">Add</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card quick-preview" *ngIf="selected">
+          <div class="card-head">
+            <h2 class="card-title">{{ selected.name }}</h2>
+            <button class="btn btn-ghost btn-sm" (click)="selected = undefined">Close</button>
+          </div>
+          <div class="preview-grid">
+            <div>
+              <div class="section-sub">Description</div>
+              <p class="preview-copy">{{ selected.description }}</p>
+            </div>
+            <div class="meta-stack">
+              <span class="badge badge-primary">{{ selected.quantity_label }}</span>
+              <span class="badge badge-info">Stock {{ selected.stock_quantity }}</span>
+              <span class="badge badge-success">Rs {{ asCurrency(selected.discount_price || selected.price) }}</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section *ngIf="activeSection === 'profile'">
+        <div class="section-head">
+          <div>
+            <div class="section-title">Profile details</div>
+            <div class="section-sub">Save your delivery information before adding products to the cart.</div>
+          </div>
+        </div>
+
+        <div class="card profile-card">
+          <div class="card-head">
+            <h2 class="card-title">Customer profile</h2>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label">Name</label>
+              <input class="form-input" [(ngModel)]="customer.name" placeholder="Name">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Email</label>
+              <input class="form-input" [(ngModel)]="customer.email" placeholder="Email">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Phone</label>
+              <input class="form-input" [(ngModel)]="customer.phone" placeholder="Phone">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Address</label>
+              <input class="form-input" [(ngModel)]="customer.address" placeholder="Delivery address">
+            </div>
+          </div>
+          <div class="card-actions">
+            <button class="btn btn-primary" (click)="saveProfile()">Save Profile</button>
+          </div>
+        </div>
+      </section>
+
+      <section *ngIf="activeSection === 'cart'">
+        <div class="stats-grid compact-stats">
+          <div class="stat-card">
+            <div class="stat-icon icon-blue">{{ cartItemCount }}</div>
+            <div class="stat-body">
+              <div class="stat-val">Items</div>
+              <div class="stat-lbl">In your current basket</div>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-icon icon-blue">₹</div>
+            <div class="stat-body">
+              <div class="stat-val">Rs {{ cartSubtotal }}</div>
+              <div class="stat-lbl">Current subtotal</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Basket items</h2>
+            <button class="btn btn-ghost btn-sm" (click)="loadCart()">Refresh</button>
+          </div>
+          <table class="table" *ngIf="cart?.items?.length">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Qty</th>
+                <th>Total</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let item of cart?.items; trackBy: trackByCartItem">
+                <td>
+                  <div class="cell-primary">{{ item.product.name }}</div>
+                  <div class="cell-sub">Rs {{ asCurrency(item.product.discount_price || item.product.price) }} each</div>
+                </td>
+                <td>
+                  <input class="qty-input" type="number" [ngModel]="item.quantity" (ngModelChange)="updateQuantity(item, $event)" min="1">
+                </td>
+                <td class="cell-primary">Rs {{ asCurrency(item.total_price) }}</td>
+                <td>
+                  <button class="btn btn-ghost-danger btn-sm" (click)="removeItem(item)">Remove</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="empty-state" *ngIf="!cart?.items?.length">
+            <div class="empty-icon">🛒</div>
+            <strong>Your basket is empty</strong>
+            <p>Add a few staples from the storefront to continue.</p>
+          </div>
+          <div class="checkout-bar">
+            <button class="btn btn-primary" [disabled]="!cart?.items?.length" (click)="checkout()">Checkout COD</button>
+          </div>
+        </div>
+      </section>
+
+      <section *ngIf="activeSection === 'orders'">
+        <div class="section-head">
+          <div>
+            <div class="section-title">Past orders</div>
+            <div class="section-sub">Track order numbers, status, and totals for this customer profile.</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" (click)="loadOrders()">Refresh</button>
+        </div>
+
+        <div class="card">
+          <table class="table" *ngIf="orders.length">
+            <thead>
+              <tr>
+                <th>Order #</th>
+                <th>Status</th>
+                <th>Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let order of orders; trackBy: trackByOrder">
+                <td class="mono">{{ order.order_number }}</td>
+                <td><span class="badge badge-primary">{{ order.order_status }}</span></td>
+                <td class="cell-primary">Rs {{ asCurrency(order.total_amount) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="empty-state" *ngIf="!orders.length">
+            <div class="empty-icon">📦</div>
+            <strong>No orders yet</strong>
+            <p>Your completed checkout records will show up here.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
