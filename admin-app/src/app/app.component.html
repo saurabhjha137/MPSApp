@@ -1,3 +1,94 @@
+<!-- ===== AUTH PAGE ===== -->
+<div *ngIf="!isAuthenticated" class="auth-page">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="brand-icon">M</div>
+      <div>
+        <span class="brand-name">MPS Admin</span>
+        <span class="brand-sub">Seller Dashboard</span>
+      </div>
+    </div>
+
+    <h2 class="auth-title">{{ authView === 'login' ? 'Sign In' : 'Create Account' }}</h2>
+    <p class="auth-subtitle">{{ authView === 'login' ? 'Access the admin panel' : 'Register a new admin account' }}</p>
+
+    <form (ngSubmit)="submitAuth()" novalidate>
+
+      <div *ngIf="authView === 'register'" class="form-group">
+        <label class="form-label">Full Name *</label>
+        <input class="form-input"
+          type="text"
+          name="name"
+          [(ngModel)]="authForm.name"
+          #nameField="ngModel"
+          required
+          pattern="^[a-zA-Z\s]{2,80}$"
+          [class.is-invalid]="nameField.invalid && (nameField.touched || authSubmitted)"
+          [class.is-valid]="nameField.valid && (nameField.touched || authSubmitted)"
+          placeholder="Your full name" />
+        <div class="field-error" *ngIf="nameField.invalid && (nameField.touched || authSubmitted)">
+          <span *ngIf="nameField.errors?.['required']">Name is required.</span>
+          <span *ngIf="nameField.errors?.['pattern']">Letters and spaces only (2–80 characters).</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Email Address *</label>
+        <input class="form-input"
+          type="email"
+          name="email"
+          [(ngModel)]="authForm.email"
+          #emailField="ngModel"
+          required
+          email
+          [class.is-invalid]="emailField.invalid && (emailField.touched || authSubmitted)"
+          [class.is-valid]="emailField.valid && (emailField.touched || authSubmitted)"
+          placeholder="admin@example.com" />
+        <div class="field-error" *ngIf="emailField.invalid && (emailField.touched || authSubmitted)">
+          <span *ngIf="emailField.errors?.['required']">Email is required.</span>
+          <span *ngIf="emailField.errors?.['email']">Enter a valid email address.</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Password *</label>
+        <input class="form-input"
+          type="password"
+          name="password"
+          [(ngModel)]="authForm.password"
+          #passwordField="ngModel"
+          required
+          [minlength]="authView === 'register' ? 8 : 1"
+          [pattern]="authView === 'register' ? '^(?=.*\\d).{8,}$' : null"
+          [class.is-invalid]="passwordField.invalid && (passwordField.touched || authSubmitted)"
+          placeholder="••••••••" />
+        <div class="field-error" *ngIf="passwordField.invalid && (passwordField.touched || authSubmitted)">
+          <span *ngIf="passwordField.errors?.['required']">Password is required.</span>
+          <span *ngIf="passwordField.errors?.['minlength']">At least 8 characters required.</span>
+          <span *ngIf="passwordField.errors?.['pattern'] && !passwordField.errors?.['minlength']">Must include at least one number.</span>
+        </div>
+        <p class="pass-hint" *ngIf="authView === 'register'">Min 8 characters · at least one number</p>
+      </div>
+
+      <div *ngIf="authError" class="auth-error">{{ authError }}</div>
+
+      <button type="submit" class="btn btn-primary auth-submit" [disabled]="authLoading">
+        <span *ngIf="!authLoading">{{ authView === 'login' ? 'Sign In' : 'Register' }}</span>
+        <span *ngIf="authLoading">Please wait...</span>
+      </button>
+
+    </form>
+
+    <p class="auth-toggle">
+      {{ authView === 'login' ? "Don't have an account?" : 'Already have an account?' }}
+      <a (click)="toggleAuthView()">{{ authView === 'login' ? 'Register here' : 'Sign in' }}</a>
+    </p>
+  </div>
+</div>
+
+<!-- ===== MAIN APP (shown only when authenticated) ===== -->
+<ng-container *ngIf="isAuthenticated">
+
 <!-- Toast Notification -->
 <div class="toast-container">
   <div *ngIf="notice" class="toast" [class.toast-success]="noticeType === 'success'" [class.toast-error]="noticeType === 'error'">
@@ -93,6 +184,10 @@
       </div>
       <div class="header-spacer"></div>
       <span class="header-date">{{ today }}</span>
+      <div class="header-admin">
+        <span class="admin-name">{{ adminName }}</span>
+        <button class="btn btn-logout" (click)="logout()">Sign Out</button>
+      </div>
     </header>
 
     <!-- Content -->
@@ -557,3 +652,5 @@
     </div>
   </div>
 </div>
+
+</ng-container>

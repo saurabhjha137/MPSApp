@@ -1,4 +1,16 @@
-from marshmallow import EXCLUDE, Schema, ValidationError, fields, validates_schema
+import re
+from marshmallow import EXCLUDE, Schema, ValidationError, fields, validates, validates_schema
+
+_EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+_NAME_RE  = re.compile(r"^[a-zA-Z\s]{2,80}$")
+_PHONE_RE = re.compile(r"^[6-9]\d{9}$")
+
+
+def _check_password(value):
+    if len(value) < 8:
+        raise ValidationError("Password must be at least 8 characters.")
+    if not re.search(r"\d", value):
+        raise ValidationError("Password must contain at least one number.")
 
 
 class CategorySchema(Schema):
@@ -107,6 +119,60 @@ class OrderItemSchema(Schema):
     quantity = fields.Int()
     unit_price = fields.Decimal(as_string=True, places=2)
     total_price = fields.Decimal(as_string=True, places=2)
+
+
+class AdminUserSchema(Schema):
+    id = fields.Int(dump_only=True)
+    name = fields.Str()
+    email = fields.Email()
+    role = fields.Str()
+    created_at = fields.DateTime(dump_only=True)
+
+
+class AdminRegisterSchema(Schema):
+    name = fields.Str(required=True)
+    email = fields.Email(required=True)
+    password = fields.Str(required=True, load_only=True)
+
+    @validates("name")
+    def validate_name(self, value):
+        if not _NAME_RE.match(value.strip()):
+            raise ValidationError("Name must be 2–80 letters and spaces only.")
+
+    @validates("password")
+    def validate_password(self, value):
+        _check_password(value)
+
+
+class AdminLoginSchema(Schema):
+    email = fields.Email(required=True)
+    password = fields.Str(required=True, load_only=True)
+
+
+class CustomerRegisterSchema(Schema):
+    name = fields.Str(required=True)
+    email = fields.Email(required=True)
+    password = fields.Str(required=True, load_only=True)
+    phone = fields.Str(allow_none=True, load_default=None)
+
+    @validates("name")
+    def validate_name(self, value):
+        if not _NAME_RE.match(value.strip()):
+            raise ValidationError("Name must be 2–80 letters and spaces only.")
+
+    @validates("password")
+    def validate_password(self, value):
+        _check_password(value)
+
+    @validates("phone")
+    def validate_phone(self, value):
+        if value and not _PHONE_RE.match(value):
+            raise ValidationError("Enter a valid 10-digit mobile number starting with 6–9.")
+
+
+class CustomerLoginSchema(Schema):
+    email = fields.Email(required=True)
+    password = fields.Str(required=True, load_only=True)
 
 
 class OrderSchema(Schema):

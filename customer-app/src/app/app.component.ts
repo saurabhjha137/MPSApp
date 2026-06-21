@@ -7,6 +7,11 @@ import { environment } from '../environments/environment';
 type Product = { id: number; name: string; description: string; price: string; discount_price?: string; quantity_label: string; image_url?: string; stock_quantity: number; category_id: number; };
 type Category = { id: number; name: string; description: string; };
 
+const NAME_RE     = /^[a-zA-Z\s]{2,80}$/;
+const EMAIL_RE    = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PASSWORD_RE = /^(?=.*\d).{8,}$/;
+const PHONE_RE    = /^[6-9]\d{9}$/;
+
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -16,7 +21,18 @@ type Category = { id: number; name: string; description: string; };
 })
 export class AppComponent implements OnInit {
   private readonly customerStorageKey = 'mps_customer_profile';
+  private readonly tokenKey = 'mps_customer_token';
   api = environment.apiBaseUrl;
+
+  // ── auth ──────────────────────────────────────────────────────────────────
+  isAuthenticated = false;
+  authView: 'login' | 'register' = 'login';
+  authForm = { name: '', email: '', password: '', phone: '' };
+  authError = '';
+  authLoading = false;
+  authSubmitted = false;
+
+  // ── app state ─────────────────────────────────────────────────────────────
   activeSection: 'shop' | 'profile' | 'cart' | 'orders' = 'shop';
   products: Product[] = [];
   categories: Category[] = [];
@@ -25,7 +41,7 @@ export class AppComponent implements OnInit {
   selected?: Product;
   search = '';
   categoryId = '';
-  customer = { id: 0, name: 'Demo Customer', email: 'demo@mps.local', phone: '9999999999', address: '42 Milk Street' };
+  customer = { id: 0, name: '', email: '', phone: '', address: '' };
   notice = '';
   noticeType: 'success' | 'error' = 'success';
   today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -33,13 +49,95 @@ export class AppComponent implements OnInit {
   constructor(private http: HttpClient) {}
 
   ngOnInit() {
-    this.restoreCustomer();
+    const token = localStorage.getItem(this.tokenKey);
+    const stored = localStorage.getItem(this.customerStorageKey);
+    if (token && stored) {
+      try {
+        this.customer = JSON.parse(stored);
+        this.isAuthenticated = true;
+        this.loadCategories();
+        this.loadProducts();
+        this.loadCart();
+        this.loadOrders();
+      } catch {
+        this.clearAuth();
+      }
+    }
+  }
+
+  // ── auth methods ──────────────────────────────────────────────────────────
+
+  toggleAuthView() {
+    this.authView = this.authView === 'login' ? 'register' : 'login';
+    this.authError = '';
+    this.authSubmitted = false;
+  }
+
+  private validateAuth(): string | null {
+    if (this.authView === 'register' && !NAME_RE.test(this.authForm.name.trim())) {
+      return 'Name must be 2–80 letters and spaces only.';
+    }
+    if (!EMAIL_RE.test(this.authForm.email)) {
+      return 'Enter a valid email address.';
+    }
+    if (!PASSWORD_RE.test(this.authForm.password)) {
+      return 'Password must be at least 8 characters with at least one number.';
+    }
+    if (this.authView === 'register' && this.authForm.phone && !PHONE_RE.test(this.authForm.phone)) {
+      return 'Phone must be a valid 10-digit mobile number (starts with 6–9).';
+    }
+    return null;
+  }
+
+  submitAuth() {
+    this.authError = '';
+    this.authSubmitted = true;
+    const err = this.validateAuth();
+    if (err) { this.authError = err; return; }
+
+    this.authLoading = true;
+    if (this.authView === 'register') {
+      const payload: any = { name: this.authForm.name.trim(), email: this.authForm.email, password: this.authForm.password };
+      if (this.authForm.phone) payload.phone = this.authForm.phone;
+      this.http.post<any>(`${this.api}/auth/register`, payload).subscribe({
+        next: (res) => this.onAuthSuccess(res.data),
+        error: (err) => { this.authError = err.error?.message || 'Registration failed.'; this.authLoading = false; },
+      });
+    } else {
+      this.http.post<any>(`${this.api}/auth/login`, { email: this.authForm.email, password: this.authForm.password }).subscribe({
+        next: (res) => this.onAuthSuccess(res.data),
+        error: (err) => { this.authError = err.error?.message || 'Login failed.'; this.authLoading = false; },
+      });
+    }
+  }
+
+  private onAuthSuccess(data: any) {
+    localStorage.setItem(this.tokenKey, data.token);
+    this.customer = data.customer;
+    localStorage.setItem(this.customerStorageKey, JSON.stringify(this.customer));
+    this.isAuthenticated = true;
+    this.authLoading = false;
     this.loadCategories();
     this.loadProducts();
-    if (this.customer.id) {
-      this.loadCart();
-      this.loadOrders();
-    }
+    this.loadCart();
+    this.loadOrders();
+  }
+
+  logout() {
+    this.clearAuth();
+    this.products = [];
+    this.categories = [];
+    this.cart = null;
+    this.orders = [];
+    this.authView = 'login';
+    this.authForm = { name: '', email: '', password: '', phone: '' };
+  }
+
+  private clearAuth() {
+    localStorage.removeItem(this.tokenKey);
+    localStorage.removeItem(this.customerStorageKey);
+    this.isAuthenticated = false;
+    this.customer = { id: 0, name: '', email: '', phone: '', address: '' };
   }
 
   get sectionTitle() {
@@ -150,30 +248,7 @@ export class AppComponent implements OnInit {
     this.http.get<any>(`${this.api}/categories`).subscribe((res) => this.categories = res.data);
   }
 
-  restoreCustomer() {
-    if (typeof localStorage === 'undefined') {
-      return;
-    }
-
-    const stored = localStorage.getItem(this.customerStorageKey);
-    if (!stored) {
-      return;
-    }
-
-    try {
-      const customer = JSON.parse(stored);
-      if (customer?.id) {
-        this.customer = customer;
-      }
-    } catch {
-      localStorage.removeItem(this.customerStorageKey);
-    }
-  }
-
   persistCustomer() {
-    if (typeof localStorage === 'undefined') {
-      return;
-    }
     localStorage.setItem(this.customerStorageKey, JSON.stringify(this.customer));
   }
 

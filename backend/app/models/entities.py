@@ -84,6 +84,7 @@ class Customer(TimestampMixin, db.Model):
     email = db.Column(db.String(180), nullable=False, unique=True, index=True)
     phone = db.Column(db.String(30))
     address = db.Column(db.Text)
+    password_hash = db.Column(db.String(256), nullable=False, server_default="")
 
     cart = db.relationship("Cart", back_populates="customer", uselist=False, cascade="all, delete-orphan")
     orders = db.relationship("Order", back_populates="customer", lazy=True)
@@ -154,4 +155,5 @@ class AdminUser(TimestampMixin, db.Model):
     name = db.Column(db.String(140), nullable=False)
     email = db.Column(db.String(180), nullable=False, unique=True)
     role = db.Column(db.String(50), default="SELLER", nullable=False)
+    password_hash = db.Column(db.String(256), nullable=False, server_default="")
 

@@ -4,6 +4,8 @@ from sqlalchemy.pool import NullPool, StaticPool
 
 load_dotenv()
 
+_SECRET_KEY = os.getenv("SECRET_KEY", "dev-mps-secret-change-in-production")
+
 
 def _engine_options(url: str) -> dict:
     if url.startswith("sqlite:///:memory:"):
@@ -22,6 +24,7 @@ _db_url = os.getenv("DATABASE_URL", "sqlite:///mps_local.db")
 
 
 class Config:
+    SECRET_KEY = _SECRET_KEY
     SQLALCHEMY_DATABASE_URI = _db_url
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = _engine_options(_db_url)

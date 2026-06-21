@@ -4,6 +4,10 @@ import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { environment } from '../environments/environment';
 
+const NAME_RE     = /^[a-zA-Z\s]{2,80}$/;
+const EMAIL_RE    = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PASSWORD_RE = /^(?=.*\d).{8,}$/;  // min 8 chars, at least 1 digit
+
 type Category = { id?: number; name: string; description?: string; image_url?: string; is_active?: boolean; };
 type Product = { id?: number; name: string; description?: string; category_id: number | string; price: string; discount_price?: string | null; unit_type: string; quantity_label: string; stock_quantity: number; image_url?: string; is_available: boolean; is_featured: boolean; };
 
@@ -17,6 +21,16 @@ type Product = { id?: number; name: string; description?: string; category_id: n
 export class AppComponent implements OnInit {
   api = environment.apiBaseUrl;
 
+  // ── auth ──────────────────────────────────────────────────────────────────
+  isAuthenticated = false;
+  authView: 'login' | 'register' = 'login';
+  authForm = { name: '', email: '', password: '' };
+  authError = '';
+  authLoading = false;
+  authSubmitted = false;
+  adminName = '';
+
+  // ── dashboard state ───────────────────────────────────────────────────────
   activeSection = 'dashboard';
   showProductModal = false;
   showCategoryModal = false;
@@ -56,7 +70,90 @@ export class AppComponent implements OnInit {
 
   constructor(private http: HttpClient) {}
 
-  ngOnInit() { this.refreshAll(); }
+  ngOnInit() {
+    const token = localStorage.getItem('mps_admin_token');
+    const name = localStorage.getItem('mps_admin_name');
+    if (token) {
+      this.isAuthenticated = true;
+      this.adminName = name ?? 'Admin';
+      this.refreshAll();
+    }
+  }
+
+  // ── auth methods ──────────────────────────────────────────────────────────
+
+  toggleAuthView() {
+    this.authView = this.authView === 'login' ? 'register' : 'login';
+    this.authError = '';
+    this.authSubmitted = false;
+  }
+
+  private validateAuth(): string | null {
+    if (this.authView === 'register' && !NAME_RE.test(this.authForm.name.trim())) {
+      return 'Name must be 2–80 letters and spaces only.';
+    }
+    if (!EMAIL_RE.test(this.authForm.email)) {
+      return 'Enter a valid email address.';
+    }
+    if (!PASSWORD_RE.test(this.authForm.password)) {
+      return 'Password must be at least 8 characters with at least one number.';
+    }
+    return null;
+  }
+
+  submitAuth() {
+    this.authError = '';
+    this.authSubmitted = true;
+    const validationError = this.validateAuth();
+    if (validationError) { this.authError = validationError; return; }
+
+    if (this.authView === 'login') {
+      this.authLoading = true;
+      this.http.post<any>(`${this.api}/admin/auth/login`, {
+        email: this.authForm.email,
+        password: this.authForm.password,
+      }).subscribe({
+        next: (res) => {
+          localStorage.setItem('mps_admin_token', res.data.token);
+          localStorage.setItem('mps_admin_name', res.data.admin.name);
+          this.adminName = res.data.admin.name;
+          this.isAuthenticated = true;
+          this.authLoading = false;
+          this.refreshAll();
+        },
+        error: (err) => {
+          this.authError = err.error?.message || 'Login failed.';
+          this.authLoading = false;
+        },
+      });
+    } else {
+      this.authLoading = true;
+      this.http.post<any>(`${this.api}/admin/auth/register`, {
+        name: this.authForm.name,
+        email: this.authForm.email,
+        password: this.authForm.password,
+      }).subscribe({
+        next: () => {
+          this.authView = 'login';
+          this.authError = '';
+          this.authLoading = false;
+          this.authForm.password = '';
+        },
+        error: (err) => {
+          this.authError = err.error?.message || 'Registration failed.';
+          this.authLoading = false;
+        },
+      });
+    }
+  }
+
+  logout() {
+    localStorage.removeItem('mps_admin_token');
+    localStorage.removeItem('mps_admin_name');
+    this.isAuthenticated = false;
+    this.authForm = { name: '', email: '', password: '' };
+    this.authView = 'login';
+  }
 
   setSection(section: string) { this.activeSection = section; }
 

@@ -1,3 +1,110 @@
+<!-- ===== AUTH PAGE ===== -->
+<div *ngIf="!isAuthenticated" class="auth-page">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="brand-icon">M</div>
+      <div>
+        <span class="brand-name">MPS Store</span>
+        <span class="brand-sub">Milk Products Store</span>
+      </div>
+    </div>
+
+    <h2 class="auth-title">{{ authView === 'login' ? 'Welcome Back' : 'Create Account' }}</h2>
+    <p class="auth-subtitle">{{ authView === 'login' ? 'Sign in to shop and track orders' : 'Register to start shopping' }}</p>
+
+    <form (ngSubmit)="submitAuth()" novalidate>
+
+      <div *ngIf="authView === 'register'" class="form-group">
+        <label class="form-label">Full Name *</label>
+        <input class="form-input"
+          type="text"
+          name="name"
+          [(ngModel)]="authForm.name"
+          #nameField="ngModel"
+          required
+          pattern="^[a-zA-Z\s]{2,80}$"
+          [class.is-invalid]="nameField.invalid && (nameField.touched || authSubmitted)"
+          [class.is-valid]="nameField.valid && (nameField.touched || authSubmitted)"
+          placeholder="Your full name" />
+        <div class="field-error" *ngIf="nameField.invalid && (nameField.touched || authSubmitted)">
+          <span *ngIf="nameField.errors?.['required']">Name is required.</span>
+          <span *ngIf="nameField.errors?.['pattern']">Letters and spaces only (2–80 characters).</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Email Address *</label>
+        <input class="form-input"
+          type="email"
+          name="email"
+          [(ngModel)]="authForm.email"
+          #emailField="ngModel"
+          required
+          email
+          [class.is-invalid]="emailField.invalid && (emailField.touched || authSubmitted)"
+          [class.is-valid]="emailField.valid && (emailField.touched || authSubmitted)"
+          placeholder="you@example.com" />
+        <div class="field-error" *ngIf="emailField.invalid && (emailField.touched || authSubmitted)">
+          <span *ngIf="emailField.errors?.['required']">Email is required.</span>
+          <span *ngIf="emailField.errors?.['email']">Enter a valid email address.</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Password *</label>
+        <input class="form-input"
+          type="password"
+          name="password"
+          [(ngModel)]="authForm.password"
+          #passwordField="ngModel"
+          required
+          [minlength]="authView === 'register' ? 8 : 1"
+          [pattern]="authView === 'register' ? '^(?=.*\\d).{8,}$' : null"
+          [class.is-invalid]="passwordField.invalid && (passwordField.touched || authSubmitted)"
+          placeholder="••••••••" />
+        <div class="field-error" *ngIf="passwordField.invalid && (passwordField.touched || authSubmitted)">
+          <span *ngIf="passwordField.errors?.['required']">Password is required.</span>
+          <span *ngIf="passwordField.errors?.['minlength']">At least 8 characters required.</span>
+          <span *ngIf="passwordField.errors?.['pattern'] && !passwordField.errors?.['minlength']">Must include at least one number.</span>
+        </div>
+        <p class="pass-hint" *ngIf="authView === 'register'">Min 8 characters · at least one number</p>
+      </div>
+
+      <div *ngIf="authView === 'register'" class="form-group">
+        <label class="form-label">Mobile Number <span class="field-hint">(optional)</span></label>
+        <input class="form-input"
+          type="tel"
+          name="phone"
+          [(ngModel)]="authForm.phone"
+          #phoneField="ngModel"
+          pattern="^[6-9][0-9]{9}$"
+          [class.is-invalid]="phoneField.invalid && (phoneField.touched || authSubmitted)"
+          [class.is-valid]="authForm.phone && phoneField.valid && (phoneField.touched || authSubmitted)"
+          placeholder="98xxxxxxxx" />
+        <div class="field-error" *ngIf="phoneField.invalid && (phoneField.touched || authSubmitted)">
+          <span *ngIf="phoneField.errors?.['pattern']">Must be a 10-digit mobile number starting with 6–9.</span>
+        </div>
+      </div>
+
+      <div *ngIf="authError" class="auth-error">{{ authError }}</div>
+
+      <button type="submit" class="btn btn-primary auth-submit" [disabled]="authLoading">
+        <span *ngIf="!authLoading">{{ authView === 'login' ? 'Sign In' : 'Create Account' }}</span>
+        <span *ngIf="authLoading">Please wait...</span>
+      </button>
+
+    </form>
+
+    <p class="auth-toggle">
+      {{ authView === 'login' ? "New here?" : 'Already have an account?' }}
+      <a (click)="toggleAuthView()">{{ authView === 'login' ? 'Create an account' : 'Sign in' }}</a>
+    </p>
+  </div>
+</div>
+
+<!-- ===== MAIN APP ===== -->
+<ng-container *ngIf="isAuthenticated">
+
 <div class="toast-container">
   <div *ngIf="notice" class="toast" [class.toast-success]="noticeType === 'success'" [class.toast-error]="noticeType === 'error'">
     {{ notice }}
@@ -45,6 +152,7 @@
           <div class="brand-sub">{{ customer.email }}</div>
         </div>
       </div>
+      <button class="btn-logout" (click)="logout()">Sign Out</button>
     </div>
   </aside>
 
@@ -303,3 +411,5 @@
     </main>
   </div>
 </div>
+
+</ng-container>
